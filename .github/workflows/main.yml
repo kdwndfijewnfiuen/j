@@ -3,6 +3,10 @@ name: build-framework
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -13,12 +17,15 @@ jobs:
         run: |
           set -euo pipefail
           SRC="$(cd "$(dirname "$(find . -name patch.mm | head -n1)")" && pwd)"
-          test -f "$SRC/patch.h"
+          echo "SRC=$SRC"
+          ls -la "$SRC"
           test -f "$SRC/patch.mm"
           test -f "$SRC/menu.mm"
-          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          test -f "$SRC/patch.h"
 
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
           mkdir -p build
+
           xcrun clang++ -shared -fobjc-arc -std=c++17 \
             -target arm64-apple-ios14.0 \
             -isysroot "$SDK" \
@@ -28,24 +35,52 @@ jobs:
             -o build/ywp_mod \
             "$SRC/patch.mm" "$SRC/menu.mm"
 
-          FW=build/ywp_mod.framework
+          FW="build/ywp_mod.framework"
           rm -rf "$FW"
           mkdir -p "$FW"
           cp build/ywp_mod "$FW/ywp_mod"
 
-          cat > "$FW/Info.plist" <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleExecutable</key>
-            <string>ywp_mod</string>
-            <key>CFBundleIdentifier</key>
-            <string>jp.ywp.mod</string>
-            <key>CFBundlePackageType</key>
-            <string>FMWK</string>
-            <key>CFBundleName</key>
-            <string>ywp_mod</string>
-            <key>MinimumOSVersion</key>
-            <string>14.0</string>
-          </dict
+          printf '%s\n' \
+'<?xml version="1.0" encoding="UTF-8"?>' \
+'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+'<plist version="1.0">' \
+'<dict>' \
+'  <key>CFBundleExecutable</key>' \
+'  <string>ywp_mod</string>' \
+'  <key>CFBundleIdentifier</key>' \
+'  <string>jp.ywp.mod</string>' \
+'  <key>CFBundlePackageType</key>' \
+'  <string>FMWK</string>' \
+'  <key>CFBundleName</key>' \
+'  <string>ywp_mod</string>' \
+'  <key>MinimumOSVersion</key>' \
+'  <string>14.0</string>' \
+'</dict>' \
+'</plist>' > "$FW/Info.plist"
+
+          file "$FW/ywp_mod"
+          ls -la "$FW"
+
+          (
+            cd build
+            zip -r ywp_mod.framework.zip ywp_mod.framework
+          )
+
+          echo "=== build dir ==="
+          ls -la build/
+          test -f build/ywp_mod.framework.zip
+          test -f build/ywp_mod.framework/ywp_mod
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ywp_mod_framework
+          path: build/ywp_mod.framework.zip
+          if-no-files-found: error
+
+      - name: Upload framework folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: ywp_mod_framework_dir
+          path: build/ywp_mod.framework
+          if-no-files-found: error
